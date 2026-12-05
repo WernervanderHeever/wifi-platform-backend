@@ -1,21 +1,19 @@
-# One image for every service; docker-compose picks which one runs via the SERVICE build arg.
-FROM node:22-alpine AS deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# Build stage: compile the Spring Boot jar (tests run in CI, not in the image build).
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY pom.xml .
+RUN mvn -q -B dependency:go-offline
+COPY src ./src
+RUN mvn -q -B package -DskipTests
 
-FROM node:22-alpine
-ARG SERVICE
-ENV NODE_ENV=production SERVICE=${SERVICE}
+# Runtime stage: small JRE image, unprivileged user.
+FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json ./
-COPY shared ./shared
-COPY db ./db
-COPY services/${SERVICE} ./services/${SERVICE}
-# Run as the unprivileged 'node' user, not root.
-USER node
-# Uses Node's built-in fetch, so the image doesn't need curl.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["sh", "-c", "exec node services/${SERVICE}/index.js"]
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build /src/target/wifi-platform-backend-*.jar app.jar
+USER app
+EXPOSE 8080
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/actuator/health/liveness || exit 1
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
