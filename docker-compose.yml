@@ -1,0 +1,156 @@
+# Local / single-server deployment of the whole backend.
+#   cp .env.example .env      # then edit secrets
+#   docker compose up -d --build
+#   curl http://localhost:3000/health
+#
+# Only the API gateway (3000) and the MQTT broker (1883) are published.
+# Postgres and Redis are bound to localhost for debugging only.
+
+x-service: &service
+  build: &build
+    context: .
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  env_file: .env
+  environment: &env
+    NODE_ENV: ${NODE_ENV:-development}
+    DB_HOST: postgres
+    DB_PORT: 5432
+    REDIS_URL: redis://redis:6379
+    MQTT_URL: mqtt://mosquitto:1883
+    NOTIFICATION_SERVICE_URL: http://notification-service:3008
+  depends_on: &deps
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-wifi_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-wifi_platform}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # $$ escapes compose interpolation so the container's own env var is used.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "1883:1883"
+
+  # Runs database migrations once, then exits. Every service waits for it.
+  migrate:
+    build:
+      <<: *build
+      args: { SERVICE: api-gateway }
+    env_file: .env
+    environment:
+      <<: *env
+    command: ["node", "db/migrate.js"]
+    healthcheck:
+      disable: true
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-gateway:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: api-gateway } }
+    environment:
+      <<: *env
+      PORT: 3000
+      AUTH_SERVICE_URL: http://auth-service:3001
+      GEO_SERVICE_URL: http://geo-service:3002
+      AD_SERVICE_URL: http://ad-service:3003
+      DATA_TRACKING_URL: http://data-tracking-service:3004
+      BILLING_SERVICE_URL: http://billing-service:3005
+      DEVICE_SERVICE_URL: http://device-service:3006
+      ANALYTICS_SERVICE_URL: http://analytics-service:3007
+    ports:
+      - "3000:3000"
+    depends_on:
+      <<: *deps
+      auth-service: { condition: service_started }
+      geo-service: { condition: service_started }
+
+  auth-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: auth-service } }
+    environment: { <<: *env, PORT: 3001 }
+
+  geo-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: geo-service } }
+    environment: { <<: *env, PORT: 3002 }
+
+  ad-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: ad-service } }
+    environment: { <<: *env, PORT: 3003 }
+
+  data-tracking-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: data-tracking-service } }
+    environment: { <<: *env, PORT: 3004 }
+
+  billing-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: billing-service } }
+    environment: { <<: *env, PORT: 3005 }
+
+  device-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: device-service } }
+    environment: { <<: *env, PORT: 3006 }
+    depends_on:
+      <<: *deps
+      mosquitto: { condition: service_started }
+
+  analytics-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: analytics-service } }
+    environment: { <<: *env, PORT: 3007 }
+
+  notification-service:
+    <<: *service
+    build: { <<: *build, args: { SERVICE: notification-service } }
+    environment: { <<: *env, PORT: 3008 }
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: wifi-platform-network
