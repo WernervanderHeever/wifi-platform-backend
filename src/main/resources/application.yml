@@ -1,0 +1,78 @@
+# Defaults are for local development. Every value can be overridden with an environment
+# variable (e.g. DB_HOST). In production, run with SPRING_PROFILES_ACTIVE=prod, which
+# removes the dev defaults for secrets so the app refuses to start without them.
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: wifi-platform-backend
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:wifi_platform}
+    username: ${DB_USER:wifi_user}
+    password: ${DB_PASSWORD:dev_password}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:10}
+  flyway:
+    enabled: true
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+taxiwifi:
+  jwt:
+    # HS256 needs at least 32 bytes.
+    secret: ${JWT_SECRET:dev-only-jwt-secret-change-me-0123456789}
+    expiry: ${JWT_EXPIRY:PT24H}
+  otp:
+    ttl: ${OTP_TTL:PT5M}
+    max-requests: ${OTP_MAX_REQUESTS:3}
+    request-window: ${OTP_REQUEST_WINDOW:PT15M}
+    max-attempts: ${OTP_MAX_ATTEMPTS:5}
+    # Development only: returns the OTP in the API response so you can log in without SMS.
+    expose-in-response: ${EXPOSE_DEV_OTP:false}
+  admin-phones: ${ADMIN_PHONES:}
+  session:
+    free-quota-mb: ${FREE_SESSION_QUOTA_MB:50}
+    free-minutes: ${FREE_SESSION_MINUTES:30}
+    sweep-interval: ${SESSION_SWEEP_INTERVAL:PT1M}
+  rate-limit:
+    per-minute: ${RATE_LIMIT_PER_MIN:300}
+    otp-per-minute: ${OTP_RATE_LIMIT_PER_MIN:10}
+  mqtt:
+    url: ${MQTT_URL:}
+    username: ${MQTT_USERNAME:}
+    password: ${MQTT_PASSWORD:}
+  paystack:
+    secret-key: ${PAYSTACK_SECRET_KEY:}
+    base-url: ${PAYSTACK_BASE_URL:https://api.paystack.co}
+    callback-url: ${PAYSTACK_CALLBACK_URL:}
+  sms:
+    api-url: ${SMS_API_URL:}
+    api-key: ${SMS_API_KEY:}
+
+logging:
+  level:
+    root: ${LOG_LEVEL:INFO}

@@ -1,0 +1,9 @@
+# Production: no fallback secrets. Missing values stop the app at startup.
+spring:
+  datasource:
+    password: ${DB_PASSWORD}
+taxiwifi:
+  jwt:
+    secret: ${JWT_SECRET}
+  otp:
+    expose-in-response: false

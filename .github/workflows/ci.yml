@@ -2,44 +2,19 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, java]
   pull_request:
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: wifi_user
-          POSTGRES_PASSWORD: ci_password
-          POSTGRES_DB: wifi_platform
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U wifi_user" --health-interval 5s --health-timeout 5s --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      DB_HOST: localhost
-      DB_PASSWORD: ci_password
-      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-java@v5
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-
-  docker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      # Tests start Postgres and Redis themselves with Testcontainers (Docker is preinstalled on the runner).
+      - run: mvn -B verify
       - run: cp .env.example .env && docker compose config --quiet
-      - run: docker build --build-arg SERVICE=api-gateway -t wifi-api-gateway .
