@@ -1,0 +1,3 @@
+# Tell GitHub Linguist which files are docs, so the language bar reflects the code.
+docs/** linguist-documentation
+*.md linguist-documentation
